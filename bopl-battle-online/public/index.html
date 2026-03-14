@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BOPL BATTLE — Online</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@400;700;900&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:#1a0a2e;font-family:'Nunito',sans-serif;overflow:hidden;width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+#bgCanvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;pointer-events:none;}
+
+/* SCREENS */
+.screen{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;}
+.screen.hidden{display:none;}
+#menuScreen{background:radial-gradient(ellipse at 50% 30%,#3d1080 0%,#1a0a2e 70%);}
+#abilityScreen{background:radial-gradient(ellipse at 50% 30%,#0a2040 0%,#060d1a 80%);}
+#lobbyScreen{background:radial-gradient(ellipse at 50% 30%,#1a0a3e 0%,#0a0520 70%);}
+
+.logo{font-family:'Fredoka One',cursive;font-size:clamp(48px,10vw,96px);letter-spacing:4px;background:linear-gradient(135deg,#ff6bff,#ffe066,#66ffdd);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 30px #ff6bff88);animation:logoPulse 2.5s ease-in-out infinite;}
+@keyframes logoPulse{0%,100%{filter:drop-shadow(0 0 20px #ff6bff88);}50%{filter:drop-shadow(0 0 50px #ff6bffcc);}}
+.subtitle{color:#ccaaff;font-size:18px;font-weight:700;letter-spacing:3px;text-transform:uppercase;opacity:.8;}
+
+.btn{padding:14px 48px;border:none;border-radius:50px;font-family:'Fredoka One',cursive;font-size:22px;cursor:pointer;transition:all .15s;user-select:none;letter-spacing:1px;text-transform:uppercase;}
+.btn-primary{background:linear-gradient(135deg,#ff6bff,#b344ff);color:#fff;box-shadow:0 6px 30px #ff6bff66;}
+.btn-primary:hover{transform:scale(1.07) translateY(-2px);box-shadow:0 10px 40px #ff6bff99;}
+.btn-secondary{background:rgba(255,255,255,.08);color:#ccaaff;border:2px solid #7744bb;}
+.btn-secondary:hover{background:rgba(255,255,255,.15);}
+.btn-sm{padding:10px 28px;font-size:16px;}
+
+/* LOBBY */
+.room-box{background:rgba(0,0,0,.4);border:2px solid rgba(255,255,255,.15);border-radius:20px;padding:24px 32px;text-align:center;min-width:260px;}
+.room-code{font-family:'Fredoka One',cursive;font-size:52px;letter-spacing:8px;color:#ffe066;text-shadow:0 0 30px #ffe06688;}
+.room-label{color:#7744bb;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-bottom:6px;}
+.join-input{background:rgba(255,255,255,.08);border:2px solid #7744bb;border-radius:12px;padding:10px 18px;font-family:'Fredoka One',cursive;font-size:28px;color:#fff;text-align:center;letter-spacing:6px;width:180px;text-transform:uppercase;outline:none;}
+.join-input:focus{border-color:#ff6bff;box-shadow:0 0 20px #ff6bff44;}
+.waiting-dots{display:flex;gap:8px;justify-content:center;margin-top:4px;}
+.dot{width:10px;height:10px;border-radius:50%;background:#7744bb;animation:dotPulse 1.2s ease-in-out infinite;}
+.dot:nth-child(2){animation-delay:.2s;}.dot:nth-child(3){animation-delay:.4s;}
+@keyframes dotPulse{0%,100%{opacity:.3;transform:scale(.8);}50%{opacity:1;transform:scale(1.2);}}
+.status-text{color:#ccaaff;font-size:15px;font-weight:700;}
+
+/* ABILITY SELECT */
+.ability-select-title{font-family:'Fredoka One',cursive;font-size:36px;color:#66ffdd;letter-spacing:2px;}
+.players-abilities{display:flex;gap:40px;flex-wrap:wrap;justify-content:center;}
+.player-card{background:rgba(255,255,255,.05);border-radius:20px;border:2px solid rgba(255,255,255,.1);padding:20px;min-width:200px;text-align:center;}
+.player-card h3{font-size:18px;font-weight:900;margin-bottom:12px;}
+.ability-slots{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.ability-chip{padding:6px 12px;border-radius:20px;font-size:12px;font-weight:700;cursor:pointer;border:2px solid transparent;transition:all .15s;text-transform:uppercase;letter-spacing:.5px;}
+.ability-chip:hover{transform:scale(1.08);}
+.ability-chip.selected{border-color:#fff;box-shadow:0 0 10px currentColor;}
+.you-badge{background:#ffe06633;color:#ffe066;border:1px solid #ffe06666;border-radius:8px;font-size:11px;padding:2px 8px;display:inline-block;margin-bottom:8px;}
+.waiting-badge{background:rgba(255,255,255,.08);color:#7744bb;border-radius:8px;font-size:11px;padding:2px 8px;display:inline-block;margin-bottom:8px;}
+
+/* GAME */
+#gameCanvas{position:fixed;inset:0;width:100%;height:100%;z-index:5;}
+
+/* HUD */
+#hud{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;justify-content:space-between;padding:10px 20px;pointer-events:none;}
+.player-hud{background:rgba(0,0,0,.5);border-radius:16px;padding:8px 16px;min-width:130px;backdrop-filter:blur(8px);border:2px solid rgba(255,255,255,.1);}
+.player-hud .name{font-size:13px;font-weight:900;text-transform:uppercase;letter-spacing:1px;}
+.you-tag{font-size:10px;color:#ffe066;font-weight:700;letter-spacing:1px;}
+.ability-bar{display:flex;gap:5px;margin-top:5px;}
+.ability-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;position:relative;border:2px solid rgba(255,255,255,.3);overflow:hidden;}
+.ability-cooldown{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.7);height:0%;transition:height .1s;}
+
+/* SCOREBOARD */
+#scoreBoard{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:25;display:flex;align-items:center;gap:16px;background:rgba(0,0,0,.55);border-radius:40px;padding:6px 24px;border:2px solid rgba(255,255,255,.12);backdrop-filter:blur(10px);pointer-events:none;}
+.score-block{text-align:center;}
+.score-name{font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:1px;opacity:.7;}
+.score-val{font-family:'Fredoka One',cursive;font-size:34px;line-height:1;text-shadow:0 0 20px currentColor;}
+.score-sep{font-family:'Fredoka One',cursive;font-size:22px;color:rgba(255,255,255,.3);}
+.map-label{font-size:10px;text-transform:uppercase;letter-spacing:2px;color:rgba(255,255,255,.35);text-align:center;margin-top:2px;}
+
+#roundBanner{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) scale(0);z-index:30;font-family:'Fredoka One',cursive;font-size:64px;color:#fff;text-shadow:0 0 40px currentColor;pointer-events:none;transition:transform .3s cubic-bezier(.34,1.56,.64,1);}
+#roundBanner.show{transform:translate(-50%,-50%) scale(1);}
+
+#quitBtn{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:30;}
+
+.confetti-piece{position:fixed;top:-20px;border-radius:3px;pointer-events:none;z-index:50;animation:confettiFall linear forwards;}
+@keyframes confettiFall{to{transform:translateY(110vh) rotate(720deg);opacity:0;}}
+
+.error-msg{color:#ff5577;font-size:14px;font-weight:700;min-height:20px;}
+.ping-badge{position:fixed;bottom:8px;right:12px;z-index:30;font-size:11px;color:#7744bb;pointer-events:none;}
+</style>
+</head>
+<body>
+<canvas id="bgCanvas"></canvas>
+<canvas id="gameCanvas" class="hidden"></canvas>
+
+<!-- MENU -->
+<div id="menuScreen" class="screen">
+  <div class="logo">BOPL BATTLE</div>
+  <div class="subtitle">Online Multiplayer</div>
+  <button class="btn btn-primary" onclick="showLobby('create')">🌐 Maak Kamer</button>
+  <button class="btn btn-secondary" onclick="showLobby('join')">🔗 Join Kamer</button>
+  <div style="color:#7744bb;font-size:13px;text-align:center;line-height:2">
+    <span style="color:#ff6bff;font-weight:700">Player 1:</span> WASD + E/Q/R &nbsp;|&nbsp;
+    <span style="color:#44aaff;font-weight:700">Player 2:</span> Pijltjes + 1/2/3
+  </div>
+</div>
+
+<!-- LOBBY -->
+<div id="lobbyScreen" class="screen hidden">
+  <div id="lobbyCreate" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:20px">
+    <div style="color:#ccaaff;font-size:18px;font-weight:700">Deel deze code met je vriend</div>
+    <div class="room-box">
+      <div class="room-label">Kamer Code</div>
+      <div class="room-code" id="displayCode">----</div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+      <div class="status-text" id="lobbyStatus">Wachten op speler 2...</div>
+      <div class="waiting-dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+    </div>
+    <button class="btn btn-secondary btn-sm" onclick="showMenu()">← Annuleren</button>
+  </div>
+
+  <div id="lobbyJoin" class="hidden" style="display:flex;flex-direction:column;align-items:center;gap:20px">
+    <div style="color:#ccaaff;font-size:18px;font-weight:700">Voer de kamer code in</div>
+    <input class="join-input" id="codeInput" maxlength="4" placeholder="XXXX" oninput="this.value=this.value.toUpperCase()">
+    <div class="error-msg" id="joinError"></div>
+    <button class="btn btn-primary" onclick="joinRoom()">🎮 Joinen</button>
+    <button class="btn btn-secondary btn-sm" onclick="showMenu()">← Terug</button>
+  </div>
+</div>
+
+<!-- ABILITY SELECT -->
+<div id="abilityScreen" class="screen hidden">
+  <div class="ability-select-title">⚡ Kies Je Abilities</div>
+  <div id="playersAbilities" class="players-abilities"></div>
+  <div style="color:#7744bb;font-size:13px;text-align:center">Kies 3 abilities (klik om te selecteren)</div>
+  <div id="abilityProgress" style="color:#ffe066;font-size:14px;font-weight:700"></div>
+  <button class="btn btn-primary" id="confirmAbilities" onclick="confirmAbilities()">✅ Bevestigen</button>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden"></div>
+<div id="scoreBoard" class="hidden"></div>
+<div id="roundBanner"></div>
+<div id="quitBtn" class="hidden">
+  <button class="btn btn-secondary" style="font-size:14px;padding:8px 28px" onclick="showMenu()">🏠 Menu</button>
+</div>
+<div class="ping-badge" id="pingBadge"></div>
+
+<script>
+// ═══════════════════════════════════════════
+//  BOPL BATTLE — ONLINE CLIENT
+// ═══════════════════════════════════════════
+
+const ABILITIES = [
+  { id:'dash',     name:'Dash',      emoji:'💨', color:'#44aaff', cd:2.5 },
+  { id:'grenade',  name:'Grenade',   emoji:'💣', color:'#ff6644', cd:3   },
+  { id:'platform', name:'Platform',  emoji:'🟩', color:'#44dd88', cd:4   },
+  { id:'blink',    name:'Blink Ray', emoji:'✨', color:'#ffdd00', cd:3.5 },
+  { id:'rocket',   name:'Rocket',    emoji:'🚀', color:'#ff8800', cd:5   },
+  { id:'blackhole',name:'Black Hole',emoji:'🕳️', color:'#aa44ff', cd:7   },
+  { id:'timestop', name:'Time Stop', emoji:'⏱️', color:'#00ffee', cd:8   },
+  { id:'gust',     name:'Gust',      emoji:'🌪️', color:'#aaddff', cd:2.5 },
+  { id:'spike',    name:'Spike',     emoji:'⚡', color:'#ffee44', cd:3   },
+  { id:'bow',      name:'Bow',       emoji:'🏹', color:'#ffaa44', cd:2   },
+];
+
+const PLAYER_COLORS = [
+  { color:'#ff5577', darkColor:'#cc2244', name:'Player 1' },
+  { color:'#44aaff', darkColor:'#1166cc', name:'Player 2' },
+];
+
+// ── Socket ─────────────────────────────────
+const socket = io();
+let myIdx = -1;
+let roomCode = '';
+let chosenAbilities = ['dash','grenade','bow'];
+let abilitiesConfirmed = false;
+
+// ── Game render state (received from server) ──
+let renderPlayers     = [];
+let renderPlatforms   = [];
+let renderTempPlats   = [];
+let renderProjectiles = [];
+let renderSpikes      = [];
+let renderBlackHoles  = [];
+let renderEffects     = [];
+let currentSky        = ['#0a0520','#1a0a3e'];
+let currentMapName    = '';
+let scores            = [0, 0];
+let keys              = { left:false, right:false, up:false };
+let animId            = null;
+let gameActive        = false;
+let pingStart         = 0, pingMs = 0;
+
+// ── Helpers ────────────────────────────────
+function show(id){ const el=document.getElementById(id); if(el) el.classList.remove('hidden'); }
+function hide(id){ const el=document.getElementById(id); if(el) el.classList.add('hidden'); }
+
+// ── Screens ────────────────────────────────
+function showMenu(){
+  hide('gameCanvas'); hide('hud'); hide('scoreBoard'); hide('quitBtn');
+  hide('lobbyScreen'); hide('abilityScreen');
+  show('menuScreen');
+  gameActive = false;
+  if(animId){ cancelAnimationFrame(animId); animId=null; }
+}
+
+function showLobby(mode){
+  hide('menuScreen');
+  show('lobbyScreen');
+  hide('lobbyCreate'); hide('lobbyJoin');
+  if(mode==='create'){
+    show('lobbyCreate');
+    document.getElementById('lobbyCreate').style.display='flex';
+    socket.emit('createRoom', { abilities: chosenAbilities });
+  } else {
+    show('lobbyJoin');
+    document.getElementById('lobbyJoin').style.display='flex';
+    document.getElementById('codeInput').value='';
+    document.getElementById('joinError').textContent='';
+  }
+}
+
+function joinRoom(){
+  const code = document.getElementById('codeInput').value.trim().toUpperCase();
+  if(code.length !== 4){ document.getElementById('joinError').textContent='Code moet 4 letters zijn'; return; }
+  document.getElementById('joinError').textContent='';
+  socket.emit('joinRoom', { code, abilities: chosenAbilities });
+}
+
+function showAbilitySelect(){
+  hide('lobbyScreen'); hide('menuScreen');
+  show('abilityScreen');
+  abilitiesConfirmed = false;
+  buildAbilitySelect();
+}
+
+function confirmAbilities(){
+  if(chosenAbilities.length < 3){ alert('Kies minimaal 3 abilities!'); return; }
+  if(abilitiesConfirmed) return;
+  abilitiesConfirmed = true;
+  document.getElementById('confirmAbilities').textContent = '⏳ Wachten op tegenstander...';
+  document.getElementById('confirmAbilities').disabled = true;
+  socket.emit('abilitiesChosen', { abilities: chosenAbilities.slice(0,3) });
+}
+
+// ── Ability Select UI ──────────────────────
+function buildAbilitySelect(){
+  const container = document.getElementById('playersAbilities');
+  container.innerHTML = '';
+
+  // My card
+  const myCard = document.createElement('div');
+  myCard.className = 'player-card';
+  const myPc = PLAYER_COLORS[myIdx] || PLAYER_COLORS[0];
+  myCard.innerHTML = `
+    <div class="you-badge">👤 Jij</div>
+    <h3 style="color:${myPc.color}">${myPc.name}</h3>
+    <div class="ability-slots" id="mySlots"></div>`;
+  container.appendChild(myCard);
+
+  const slots = myCard.querySelector('#mySlots');
+  ABILITIES.forEach(ab => {
+    const chip = document.createElement('div');
+    chip.className = 'ability-chip' + (chosenAbilities.includes(ab.id) ? ' selected' : '');
+    chip.style.cssText = `background:${ab.color}33;color:${ab.color};border-color:${chosenAbilities.includes(ab.id)?ab.color:'transparent'}`;
+    chip.textContent = ab.emoji + ' ' + ab.name;
+    chip.title = ab.id;
+    chip.onclick = () => toggleAbility(ab.id, chip, ab.color);
+    slots.appendChild(chip);
+  });
+
+  // Opponent card
+  const oppCard = document.createElement('div');
+  oppCard.className = 'player-card';
+  const oppPc = PLAYER_COLORS[myIdx === 0 ? 1 : 0];
+  oppCard.innerHTML = `
+    <div class="waiting-badge">⏳ Wachten...</div>
+    <h3 style="color:${oppPc.color}">${oppPc.name}</h3>
+    <div style="color:#7744bb;font-size:13px;margin-top:8px">Tegenstander kiest<br>zijn abilities...</div>`;
+  container.appendChild(oppCard);
+}
+
+function toggleAbility(id, chip, color){
+  if(abilitiesConfirmed) return;
+  if(chosenAbilities.includes(id)){
+    chosenAbilities = chosenAbilities.filter(x => x !== id);
+    chip.classList.remove('selected');
+    chip.style.borderColor = 'transparent';
+  } else {
+    if(chosenAbilities.length >= 3) {
+      // Remove first
+      chosenAbilities.shift();
+      document.querySelectorAll('.ability-chip.selected').forEach(c => {
+        if(!chosenAbilities.includes(c.title)){
+          c.classList.remove('selected');
+          const ab = ABILITIES.find(a => a.id === c.title);
+          c.style.borderColor = 'transparent';
+        }
+      });
+    }
+    chosenAbilities.push(id);
+    chip.classList.add('selected');
+    chip.style.borderColor = color;
+  }
+}
+
+// ── HUD & Scoreboard ───────────────────────
+function buildHUD(){
+  const hud = document.getElementById('hud');
+  hud.innerHTML = '';
+  PLAYER_COLORS.forEach((pc, i) => {
+    const p = renderPlayers.find(p => p.idx === i);
+    const abIds = p ? p.abIds : ['dash','grenade','bow'];
+    const div = document.createElement('div');
+    div.className = 'player-hud'; div.id = 'phud_' + i;
+    div.innerHTML = `
+      ${i === myIdx ? '<div class="you-tag">▶ JIJ</div>' : ''}
+      <div class="name" style="color:${pc.color}">${pc.name}</div>
+      <div class="ability-bar" id="abar_${i}"></div>`;
+    hud.appendChild(div);
+    const bar = div.querySelector('#abar_' + i);
+    abIds.forEach((id, j) => {
+      const ab = ABILITIES.find(a => a.id === id);
+      if(!ab) return;
+      const ic = document.createElement('div');
+      ic.className = 'ability-icon'; ic.id = `aicon_${i}_${j}`;
+      ic.style.background = ab.color + '33'; ic.style.borderColor = ab.color;
+      ic.innerHTML = `${ab.emoji}<div class="ability-cooldown" id="acd_${i}_${j}"></div>`;
+      ic.title = ab.name;
+      bar.appendChild(ic);
+    });
+  });
+}
+
+function updateHUD(){
+  renderPlayers.forEach(p => {
+    if(!p.abIds) return;
+    p.abIds.forEach((id, j) => {
+      const ab = ABILITIES.find(a => a.id === id);
+      if(!ab) return;
+      const pct = Math.max(0, Math.min(1, (p.abCooldowns[j]||0) / ab.cd)) * 100;
+      const el = document.getElementById(`acd_${p.idx}_${j}`);
+      if(el) el.style.height = pct + '%';
+    });
+  });
+}
+
+function updateScoreBoard(){
+  const sb = document.getElementById('scoreBoard');
+  sb.innerHTML = `
+    <div class="score-block">
+      <div class="score-name" style="color:${PLAYER_COLORS[0].color}">${PLAYER_COLORS[0].name}</div>
+      <div class="score-val" style="color:${PLAYER_COLORS[0].color}">${scores[0]}</div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center">
+      <div class="score-sep">VS</div>
+      <div class="map-label">${currentMapName}</div>
+    </div>
+    <div class="score-block">
+      <div class="score-name" style="color:${PLAYER_COLORS[1].color}">${PLAYER_COLORS[1].name}</div>
+      <div class="score-val" style="color:${PLAYER_COLORS[1].color}">${scores[1]}</div>
+    </div>`;
+}
+
+// ── Input ──────────────────────────────────
+const KEY_MAP_P1 = { a:'left', d:'right', w:'up', e:'ab0', q:'ab1', r:'ab2' };
+const KEY_MAP_P2 = { ArrowLeft:'left', ArrowRight:'right', ArrowUp:'up', '1':'ab0', '2':'ab1', '3':'ab2' };
+
+let lastSentKeys = {};
+let inputThrottle = null;
+
+function sendInputIfChanged(){
+  const k = JSON.stringify(keys);
+  if(k !== lastSentKeys){
+    lastSentKeys = k;
+    socket.emit('input', { keys });
+  }
+}
+
+document.addEventListener('keydown', e => {
+  const map = myIdx === 0 ? KEY_MAP_P1 : KEY_MAP_P2;
+  const action = map[e.key];
+  if(!action || !gameActive) return;
+
+  if(action === 'ab0') { socket.emit('useAbility', { slot: 0 }); return; }
+  if(action === 'ab1') { socket.emit('useAbility', { slot: 1 }); return; }
+  if(action === 'ab2') { socket.emit('useAbility', { slot: 2 }); return; }
+
+  if(action === 'left')  keys.left  = true;
+  if(action === 'right') keys.right = true;
+  if(action === 'up')    keys.up    = true;
+  sendInputIfChanged();
+});
+
+document.addEventListener('keyup', e => {
+  const map = myIdx === 0 ? KEY_MAP_P1 : KEY_MAP_P2;
+  const action = map[e.key];
+  if(!action) return;
+  if(action === 'left')  keys.left  = false;
+  if(action === 'right') keys.right = false;
+  if(action === 'up')    keys.up    = false;
+  sendInputIfChanged();
+});
+
+// ── Socket events ──────────────────────────
+socket.on('roomCreated', ({ code, playerIdx }) => {
+  roomCode = code; myIdx = playerIdx;
+  document.getElementById('displayCode').textContent = code;
+});
+
+socket.on('roomJoined', ({ code, playerIdx }) => {
+  roomCode = code; myIdx = playerIdx;
+});
+
+socket.on('error', msg => {
+  document.getElementById('joinError').textContent = msg;
+});
+
+socket.on('bothConnected', () => {
+  document.getElementById('lobbyStatus').textContent = 'Tegenstander gevonden! 🎉';
+  setTimeout(() => showAbilitySelect(), 800);
+});
+
+socket.on('abilityProgress', ({ ready, total }) => {
+  document.getElementById('abilityProgress').textContent =
+    ready < total ? `⏳ ${ready}/${total} spelers klaar...` : '🚀 Starten!';
+});
+
+socket.on('roundStart', ({ mapName, sky, platforms, scores: s, players }) => {
+  currentMapName = mapName;
+  currentSky = sky;
+  renderPlatforms = platforms;
+  scores = s;
+  renderPlayers = players;
+  renderProjectiles = []; renderSpikes = []; renderBlackHoles = [];
+  renderEffects = []; renderTempPlats = [];
+
+  hide('abilityScreen'); hide('lobbyScreen'); hide('menuScreen');
+  show('gameCanvas'); show('hud'); show('scoreBoard'); show('quitBtn');
+  gameActive = true;
+
+  buildHUD();
+  updateScoreBoard();
+  showBanner(`Map: ${mapName}`, '#ffe066');
+
+  if(!animId) animId = requestAnimationFrame(renderLoop);
+});
+
+socket.on('tick', ({ players, projectiles, spikes, blackHoles, tempPlatforms, effects }) => {
+  renderPlayers     = players;
+  renderProjectiles = projectiles;
+  renderSpikes      = spikes;
+  renderBlackHoles  = blackHoles;
+  renderTempPlats   = tempPlatforms;
+  renderEffects     = effects;
+  updateHUD();
+});
+
+socket.on('roundEnd', ({ winnerIdx, winnerName, winnerColor, scores: s }) => {
+  scores = s;
+  updateScoreBoard();
+  const text = winnerIdx >= 0 ? `${winnerName} wint! 🏆` : 'Gelijkspel!';
+  showBanner(text, winnerColor);
+  if(winnerIdx >= 0) launchConfetti();
+});
+
+socket.on('playerLeft', ({ idx }) => {
+  showBanner('Tegenstander verliet het spel 😢', '#ff5577');
+  setTimeout(() => showMenu(), 2000);
+});
+
+// Ping
+setInterval(() => { pingStart = Date.now(); socket.emit('ping_'); }, 2000);
+socket.on('pong_', () => {
+  pingMs = Date.now() - pingStart;
+  document.getElementById('pingBadge').textContent = `${pingMs}ms`;
+});
+
+// ── Draw ───────────────────────────────────
+function renderLoop(){
+  if(gameActive) draw();
+  animId = requestAnimationFrame(renderLoop);
+}
+
+function draw(){
+  const canvas = document.getElementById('gameCanvas');
+  const ctx    = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Scale: server uses 1280×720, we scale to screen
+  const scaleX = W / 1280, scaleY = H / 720;
+  ctx.save();
+  ctx.scale(scaleX, scaleY);
+
+  // Sky
+  const sky = ctx.createLinearGradient(0, 0, 0, 720);
+  sky.addColorStop(0, currentSky[0]); sky.addColorStop(1, currentSky[1]);
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, 1280, 720);
+
+  // Platforms
+  [...renderPlatforms, ...renderTempPlats].forEach(pl => {
+    const alpha = pl.timer != null ? Math.min(1, pl.timer / 0.5) : 1;
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.shadowColor = pl.color || '#4466aa'; ctx.shadowBlur = 15;
+    ctx.fillStyle = pl.color || '#4466aa';
+    roundRect(ctx, pl.x, pl.y, pl.w, pl.h, pl.floor ? 8 : 12); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    roundRect(ctx, pl.x+4, pl.y+2, pl.w-8, 6, 4); ctx.fill();
+    ctx.restore();
+  });
+
+  // Black holes
+  renderBlackHoles.forEach(bh => {
+    const grd = ctx.createRadialGradient(bh.x,bh.y,0,bh.x,bh.y,bh.r*2.5);
+    grd.addColorStop(0,'rgba(80,0,160,0.9)');
+    grd.addColorStop(.5,'rgba(40,0,80,0.6)');
+    grd.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(bh.x,bh.y,bh.r*2.5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.arc(bh.x,bh.y,bh.r,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  });
+
+  // Trails
+  renderPlayers.forEach(p => {
+    if(!p.alive || !p.trail) return;
+    p.trail.forEach((t, i) => {
+      ctx.save(); ctx.globalAlpha = t.a * 0.3; ctx.fillStyle = p.color;
+      const s = (1 - i/p.trail.length) * 19;
+      ctx.beginPath(); ctx.arc(t.x, t.y, s/2, 0, Math.PI*2); ctx.fill();
+      ctx.restore();
+    });
+  });
+
+  // Projectiles
+  renderProjectiles.forEach(pr => {
+    ctx.save(); ctx.shadowColor = pr.color; ctx.shadowBlur = 20;
+    if(pr.type === 'grenade'){
+      ctx.font = `${pr.r*2}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('💣', pr.x, pr.y);
+    } else if(pr.type === 'arrow'){
+      ctx.strokeStyle = pr.color; ctx.lineWidth = 3;
+      const a = Math.atan2(pr.vy, pr.vx);
+      ctx.translate(pr.x, pr.y); ctx.rotate(a);
+      ctx.beginPath(); ctx.moveTo(-20,0); ctx.lineTo(14,0); ctx.stroke();
+      ctx.fillStyle = pr.color;
+      ctx.beginPath(); ctx.moveTo(14,-4); ctx.lineTo(22,0); ctx.lineTo(14,4); ctx.fill();
+    }
+    ctx.restore();
+  });
+
+  // Spikes
+  renderSpikes.forEach(sp => {
+    ctx.save(); ctx.shadowColor = sp.color; ctx.shadowBlur = 20;
+    ctx.font = '20px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('⚡', sp.x, sp.y); ctx.restore();
+  });
+
+  // Players
+  renderPlayers.forEach((p, pi) => {
+    if(!p.alive) return;
+
+    // Aim indicator
+    if(p.idx === myIdx && (keys.left || keys.right || keys.up)){
+      const angle = p.aimAngle || 0, aLen = 32;
+      ctx.save();
+      ctx.strokeStyle = p.color; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.7;
+      ctx.shadowColor = p.color; ctx.shadowBlur = 8; ctx.setLineDash([4,4]);
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(angle)*16, p.y + Math.sin(angle)*16);
+      ctx.lineTo(p.x + Math.cos(angle)*aLen, p.y + Math.sin(angle)*aLen);
+      ctx.stroke();
+      ctx.globalAlpha = 1; ctx.setLineDash([]);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x+Math.cos(angle)*aLen, p.y+Math.sin(angle)*aLen, 4, 0, Math.PI*2);
+      ctx.fill(); ctx.restore();
+    }
+
+    ctx.save(); ctx.translate(p.x, p.y);
+    if(p.frozen){ ctx.shadowColor = '#00ffee'; ctx.shadowBlur = 30; }
+    if(p.rocket){ ctx.font='18px serif'; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillText('🔥',0,19); }
+
+    const sq = p.squish || 1;
+    ctx.scale(p.onGround ? 1/sq : sq*0.85, sq);
+
+    const hw=19, hh=19;
+    const grad = ctx.createRadialGradient(-hw*0.3,-hh*0.3,2,0,0,hw*1.2);
+    grad.addColorStop(0,'#ffffff44'); grad.addColorStop(0.3,p.color); grad.addColorStop(1,p.darkColor);
+    ctx.fillStyle = grad; ctx.shadowColor = p.color; ctx.shadowBlur = 20;
+    ctx.beginPath(); ctx.ellipse(0,0,hw,hh,0,0,Math.PI*2); ctx.fill();
+
+    ctx.shadowBlur = 0;
+    const eyeY = -hh*0.15, eyeX = hw*0.35;
+    [-1,1].forEach(side => {
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.ellipse(side*eyeX,eyeY,5,6,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#222';
+      const po = p.frozen ? 0 : (p.vx > 50 ? 1 : p.vx < -50 ? -1 : 0);
+      ctx.beginPath(); ctx.ellipse(side*eyeX+po*1.5,eyeY+1,2.5,3,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.arc(side*eyeX+1,eyeY-1,1,0,Math.PI*2); ctx.fill();
+    });
+
+    ctx.strokeStyle = p.darkColor; ctx.lineWidth = 2;
+    if(p.frozen){ ctx.beginPath(); ctx.moveTo(-5,hh*0.4); ctx.lineTo(5,hh*0.4); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(0,hh*0.35,4,0,Math.PI); ctx.stroke(); }
+
+    if(p.frozen){
+      ctx.fillStyle='rgba(100,220,255,0.6)';
+      for(let i=0;i<5;i++) ctx.fillRect(Math.cos(i*1.25)*hw*1.1-3, Math.sin(i*1.25)*hh*1.1-3,6,6);
+    }
+    ctx.restore();
+
+    // Name + "YOU" tag
+    const isMe = p.idx === myIdx;
+    ctx.fillStyle = 'rgba(0,0,0,.6)';
+    ctx.beginPath(); ctx.roundRect(p.x-32, p.y-hh-28, isMe ? 70 : 64, 18, 5); ctx.fill();
+    ctx.fillStyle = p.color; ctx.font = 'bold 11px Nunito'; ctx.textAlign = 'center';
+    ctx.fillText((isMe ? '▶ ' : '') + p.name, p.x + (isMe ? 3 : 0), p.y-hh-15);
+  });
+
+  // Effects
+  renderEffects.forEach(e => {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, e.timer / (e.maxTimer || 0.6));
+    ctx.font = `${Math.max(10, 28*e.scale)}px serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(e.emoji, e.x, e.y); ctx.restore();
+  });
+
+  ctx.restore(); // end scale
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+}
+
+function showBanner(text, color){
+  const b = document.getElementById('roundBanner');
+  b.textContent = text; b.style.color = color;
+  b.classList.add('show');
+  setTimeout(() => b.classList.remove('show'), 1800);
+}
+
+function launchConfetti(){
+  const colors=['#ff5577','#44aaff','#ffe066','#ff6bff','#66ffdd'];
+  for(let i=0;i<60;i++){
+    setTimeout(()=>{
+      const c=document.createElement('div'); c.className='confetti-piece';
+      c.style.cssText=`left:${Math.random()*100}%;width:${6+Math.random()*8}px;height:${6+Math.random()*8}px;background:${colors[Math.floor(Math.random()*colors.length)]};animation-duration:${1.5+Math.random()*2}s;transform:rotate(${Math.random()*360}deg)`;
+      document.body.appendChild(c); setTimeout(()=>c.remove(),4000);
+    }, i*60);
+  }
+}
+
+// ── Stars background ───────────────────────
+(function(){
+  const canvas=document.getElementById('bgCanvas'); const ctx=canvas.getContext('2d'); let stars=[];
+  function resize(){ canvas.width=window.innerWidth; canvas.height=window.innerHeight; stars=Array.from({length:120},()=>({x:Math.random()*canvas.width,y:Math.random()*canvas.height,r:Math.random()*2,a:Math.random(),speed:Math.random()*0.5+0.1})); }
+  window.addEventListener('resize',resize); resize();
+  function anim(){ ctx.clearRect(0,0,canvas.width,canvas.height); stars.forEach(s=>{ s.a+=s.speed*0.02; if(s.a>1)s.a=0; ctx.globalAlpha=s.a; ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2); ctx.fill(); }); ctx.globalAlpha=1; requestAnimationFrame(anim); }
+  anim();
+})();
+
+// ── Canvas resize ──────────────────────────
+window.addEventListener('resize',()=>{
+  const c=document.getElementById('gameCanvas');
+  if(c&&!c.classList.contains('hidden')){ c.width=window.innerWidth; c.height=window.innerHeight; }
+});
+document.getElementById('gameCanvas').width  = window.innerWidth;
+document.getElementById('gameCanvas').height = window.innerHeight;
+</script>
+</body>
+</html>
